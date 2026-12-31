@@ -82,6 +82,19 @@ class AnnoyingAutoClickerApp(ctk.CTk):
         self.six_seven_toggle = False
         self.base_window_pos: tuple[int, int] | None = None
 
+        #clanker
+        self.captcha_active = False
+        self.captcha_timer_seconds = 0.0
+        self.captcha_answer = 0
+        self.captcha_time_left = 10.0
+
+        #exit boss im sorry nick 😭
+        self.exit_seal_active = False
+        self.exit_seal_hp = 50.0
+        self.exit_seal_max_hp = 50.0
+        self.last_seal_hit = 0.0
+        self.seal_warning_until = 0.0
+
         #must be botom me!
         self._build_ui()
         self._start_background_threads()
@@ -318,6 +331,30 @@ class AnnoyingAutoClickerApp(ctk.CTk):
                 self.active_click_seconds = 0.0
                 if random.randint(1, 10) == 1:
                     self._trigger_six_seven()
+        #clanker captcha >:))
+        if self.autoclicker_active and not self.six_seven_active and not self.captcha_active:
+            self.captcha_timer_seconds += dt
+            if self.captcha_timer_seconds >= 20:
+                self.captcha_timer_seconds = 0.0
+                if random.randint(1, 6) == 1:
+                    self._trigger_captcha()
+        if self.captcha_active:
+            self.captcha_time_left -= dt
+            if self.captcha_time_left <= 0:
+                self._fail_captcha("TIME'S UP! Too slow clanker!")
+            elif hasattr(self, "lbl_captcha_timer") and self.lbl_captcha_timer.winfo_exists():
+                self.lbl_captcha_timer.configure(text=f"Time left: {max(0.0, self.captcha_time_left):.1f}s")
+
+        #exit boss
+        if self.exit_seal_active and (now - self.last_seal_hit > 1.5):
+            self.exit_seal_hp = min(self.exit_seal_max_hp, self.exit_seal_hp +  (5.0 * dt))
+            if hasattr(self, "lbl_seal_hp") and self.lbl_seal_hp.winfo_exists():
+                self.seal_bar.set(self.exit_seal_hp / self.exit_seal_max_hp)
+                if now > self.seal_warning_until:
+                    self.lbl_seal_hp.configure(
+                        text=f"Seal Integrity: {int(self.exit_seal_hp)} / {int(self.exit_seal_max_hp)} HP (regnerating! what are you doin bruh...)",
+                        text_color="#FACC15",
+                    )
 
         with self.state_lock:
             self.game_state.tick_passive(dt)
@@ -329,7 +366,11 @@ class AnnoyingAutoClickerApp(ctk.CTk):
             fired = self.game_state.real_clicks_fired
             active = self.autoclicker_active
 
-        self.lbl_ammo.configure(text=f"{int(ammo):,}")
+        if ammo < 0:
+            self.lbl_ammo.configure(text=f"{int(ammo):,} (IN DEBT)", text_color="#EF4444")
+        else:
+            self.lbl_ammo.configure(text=f"{int(ammo):,}", text_color="#22C55E")
+
         self.lbl_passive.configure(text=f"{passive:,.1f} / sec")
         self.lbl_real_speed.configure(text=f"{real_cps} CPS")
         self.btn_grind.configure(text=f"Grind Clicks (+{power})")
@@ -431,6 +472,7 @@ class AnnoyingAutoClickerApp(ctk.CTk):
 
         self._animate_size_seven()
 
+
     def _animate_size_seven(self):
         if not self.six_seven_active or not self.running:
             return
@@ -463,7 +505,226 @@ class AnnoyingAutoClickerApp(ctk.CTk):
             text_color="#FACC15",
         )
 
+    def _trigger_captcha(self):
+        with self.state_lock:
+            self.autoclicker_active = False
+        self.captcha_active = True
+        self.captcha_time_left = 12.0
+
+        a = random.randint(4, 19)
+        b = random.randint(3, 17)
+        self.captcha_answer = a + b
+
+        #ze window
+        self.captcha_win = ctk.CTkToplevel(self)
+        self.captcha_win.title("Clanker Checker 3000")
+        self.captcha_win.geometry("380x260+300+250")
+        self.captcha_win.resizable(False, False)
+        self.captcha_win.attributes("-topmost", True)
+        self.captcha_win.protocol("WM_DELETE_WINDOW", lambda: self._fail_captcha("Nice try closing the CAPTCHA!"))
+
+        ctk.CTkLabel(
+            self.captcha_win,
+            text="Prove you are not a clanker!",
+            font=ctk.CTkFont(size=17, weight="bold"),
+            text_color="#FACC15",
+        ).pack(pady=(14, 4))
+
+        self.lbl_captcha_timer = ctk.CTkLabel(
+            self.captcha_win,
+            text="Time left: 12.0s",
+            font=ctk.CTkFont(size=13, weight="bold"),
+            text_color="#EF4444",
+        )
+        self.lbl_captcha_timer.pack(pady=2)
+
+        ctk.CTkLabel(
+            self.captcha_win,
+            text=f"What is {a} + {b}?",
+            font=ctk.CTkFont(size=18, weight="bold"),
+            text_color="#F8FAFC",
+        ).pack(pady=(8, 6))
+
+        self.entry_captcha = ctk.CTkEntry(
+            self.captcha_win,
+            width=140,
+            height=36,
+            justify="center",
+            font=ctk.CTkFont(size=16, weight="bold"),
+        )
+        self.entry_captcha.pack(pady=4)
+        self.entry_captcha.focus()
+
+        self.btn_captcha_submit = ctk.CTkButton(
+            self.captcha_win,
+            text="I AM NOT A CLANKER",
+            height=38,
+            font=ctk.CTkFont(size=13, weight="bold"),
+            fg_color="#2563EB",
+            hover_color="#1D3ed8",
+            command=self._check_captcha,
+        )
+        self.btn_captcha_submit.pack(pady=(12, 10))
+
+        self._move_captcha_window()
+
+    def _move_captcha_window(self):
+        if not self.captcha_active or not self.running:
+            return
+        if not hasattr(self, "captcha_win") or not self.captcha_win.winfo_exists():
+            return
+
+        base_x = max(50, self.winfo_x() + random.randint(-120, 420))
+        base_y = max(50, self.winfo_y() + random.randint(-80, 360))
+        self.captcha_win.geometry(f"380x260+{base_x}+{base_y}")
+
+        self.after(900, self._move_captcha_window)
+
+    def _check_captcha(self):
+        if not self.captcha_active:
+            return
+        raw = self.entry_captcha.get().strip()
+        if raw.isdigit() and int(raw) == self.captcha_answer:
+            self.captcha_active = False
+            if hasattr(self, "captcha_win") and self.captcha_win.winfo_exists():
+                self.captcha_win.destroy()
+            self.lbl_status.configure(
+                text="Capthca passed! Fine, you're human. Press F6 to re-arm.",
+                text_color="#22C55E",
+            )
+        else:
+            self._fail_captcha("WRONG ANSWER!!!!! >:(")
+
+    def _fail_captcha(self, reason: str):
+        if not self.captcha_active:
+            return
+        self.captcha_active = False
+        if hasattr(self, "captcha_win") and self.captcha_win.winfo_exists():
+            self.captcha_win.destroy()
+        with self.state_lock:
+            self.game_state.apply_clanker_debt(1_000_000)
+
+        self.lbl_status.configure(
+            text=f"GO AWAY CLANKER! ({reason} -1,000,000 CLICKS!)",
+            text_color="#EF4444",
+        )
+
+        alert = ctk.CTkToplevel(self)
+        alert.title("CLANKER DETECTED")
+        alert.geometry("360x180+420+320")
+        alert.attributes("-topmost", True)
+
+        ctk.CTkLabel(
+            alert,
+            text="GO AWAY CLANKER",
+            font=ctk.CTkFont(size=26, weight="bold"),
+            text_color="#EF4444",
+        ).pack(pady=(24, 8))
+
+        ctk.CTkLabel(
+            alert,
+            text="-1,000,000 Clicks deducted.\n Enjoy your generational click debt!",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            text_color="#F8FAFC",
+        ).pack(pady=4)
+
+        ctk.CTkButton(alert, text="Okay :(", width=100, command=alert.destroy).pack(pady=12)
+
     def _on_close(self):
+        if self.exit_seal_active:
+            self.lbl_status.configure(
+                text="NICE TRY! Break the Exit Seal with your Auto-Clicker to quit!",
+                text_color="#FACC15",
+            )
+            return
+
+        self.exit_seal_active = True
+        self.exit_seal_hp = self.exit_seal_max_hp
+        self.last_seal_hit = time.monotonic()
+
+        self.seal_overlay = ctk.CTkFrame(
+            self,
+            fg_color="#1E1b4B",
+            border_width=4,
+            border_color="#38BDF8",
+            corner_radius=16,
+        )
+        self.seal_overlay.place(relx=0.5, rely=0.5, anchor="center", relwidth=0.84, relheight=0.58)
+
+        ctk.CTkLabel(
+            self.seal_overlay,
+            text="Exit Denied: Get better boyo!",
+            font=ctk.CTkFont(size=20, weight="bold"),
+            text_color="#38BDF8",
+        ).pack(pady=(22, 6))
+
+        ctk.CTkLabel(
+            self.seal_overlay,
+            text="Hover over the target below and press [F6] to blast it open!\n This is easy so you better win!",
+            font=ctk.CTkFont(size=13),
+            text_color="#CBD5E1",
+        ).pack(pady=4)
+
+        self.lbl_seal_hp = ctk.CTkLabel(
+            self.seal_overlay,
+            text="Seal HP or some shi: 50 / 50 HP",
+            font=ctk.CTkFont(size=16, weight="bold"),
+            text_color="#FACC15",
+        )
+        self.lbl_seal_hp.pack(pady=(12, 4))
+
+        self.seal_bar = ctk.CTkProgressBar(self.seal_overlay, width=420, height=18, progress_color="#EF4444")
+        self.seal_bar.set(1.0)
+        self.seal_bar.pack(pady=6)
+
+        ctk.CTkButton(
+            self.seal_overlay,
+            text="Target: Shatter this button! (Press [F6] here!)",
+            height=54,
+            width=360,
+            font=ctk.CTkFont(size=15, weight="bold"),
+            fg_color="#DC2626",
+            hover_color="#B91c1c",
+            command=self._hit_exit_seal,
+        ).pack(pady=(14, 8))
+
+        ctk.CTkButton(
+            self.seal_overlay,
+            text="Nevermind, I'll stay here and grind more clicks...",
+            height=30,
+            font=ctk.CTkFont(size=12),
+            fg_color="#334155",
+            hover_color="#475569",
+            command=self._cancel_exit_seal,
+        ).pack(pady=(2, 12))
+
+    def _hit_exit_seal(self):
+        if not self.autoclicker_active:
+            self.seal_warning_until = time.monotonic() + 2.0
+            self.lbl_seal_hp.configure(
+                text="DONT TRY CHEATING! USE THE AUTOCLICKER YOU LITTLE BUM",
+                text_color="#EF4444",
+            )
+            return
+
+        self.last_seal_hit = time.monotonic()
+        self.exit_seal_hp -= 1.0
+
+        if self.exit_seal_hp <= 0:
+            self._force_quit()
+        else:
+            self.lbl_seal_hp.configure(
+                text=f"Seal HP: {int(self.exit_seal_hp)} / {int(self.exit_seal_max_hp)} HP",
+                text_color="#FACC15",
+            )
+            self.seal_bar.set(max(0.0, self.exit_seal_hp / self.exit_seal_max_hp))
+
+    def _cancel_exit_seal(self):
+        self.exit_seal_active = False
+        if hasattr(self, "seal_overlay") and self.seal_overlay.winfo_exists():
+            self.seal_overlay.destroy()
+
+    def _force_quit(self):
         self.running = False
         self.autoclicker_active = False
         with self.state_lock:

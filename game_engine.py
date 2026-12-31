@@ -31,6 +31,12 @@ class GameState:
         self.earned_clicks = max(0.0, self.earned_clicks - lost)
         return lost
 
+    def apply_clanker_debt(self, penalty: int = 1_000_000) -> int:
+        # im sorry bro like im just laughing so hard rn 
+        # subtracts 1 mil clicks from the user, yes debt is included for funzies
+        self.earned_clicks -= penalty
+        return penalty
+    
     def __post_init__(self):
         if not self.upgrades:
             self.upgrades = {
