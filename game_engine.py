@@ -2,6 +2,7 @@ import json
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+import random
 
 @dataclass
 class Upgrade:
@@ -22,6 +23,13 @@ class GameState:
     total_lifetime_clicks: float = 0.0
     real_clicks_fired: int = 0
     upgrades: dict[str, Upgrade] = field(default_factory=dict)
+
+
+    def trigger_six_seven_tax(self) -> int:
+        # yea idk read the code
+        lost = int(self.earned_clicks * 0.80)
+        self.earned_clicks = max(0.0, self.earned_clicks - lost)
+        return lost
 
     def __post_init__(self):
         if not self.upgrades:

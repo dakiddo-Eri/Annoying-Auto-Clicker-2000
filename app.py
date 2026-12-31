@@ -4,7 +4,7 @@ import tkinter as tk
 import customtkinter as ctk
 from pynput import keyboard
 from pynput.mouse import Button, Controller as MouseController
-
+import random
 from game_engine import GameState, SaveManager
 
 ctk.set_appearance_mode("dark")
@@ -76,9 +76,17 @@ class AnnoyingAutoClickerApp(ctk.CTk):
         self.upgrade_buttons: dict [str, ctk.CTkButton] = {}
         self.upgrade_level_labels: dict [str, ctk.CTkLabel] = {}
 
+        # 67 >>>:333
+        self.active_click_seconds = 0.0
+        self.six_seven_active = False
+        self.six_seven_toggle = False
+        self.base_window_pos: tuple[int, int] | None = None
+
+        #must be botom me!
         self._build_ui()
         self._start_background_threads()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+
 
     def _build_ui(self):
         header = ctk.CTkFrame(self, fg_color="#0F172A", corner_radius=0, height=70)
@@ -297,12 +305,19 @@ class AnnoyingAutoClickerApp(ctk.CTk):
         )
 
     def _ui_loop(self):
-        if not self.running:
-            return
 
         now = time.monotonic()
         dt = now - self.last_tick
         self.last_tick = now
+    
+        if not self.running:
+            return
+        if self.autoclicker_active and not self.six_seven_active:
+            self.active_click_seconds += dt
+            if self.active_click_seconds >= 20.0:
+                self.active_click_seconds = 0.0
+                if random.randint(1, 10) == 1:
+                    self._trigger_six_seven()
 
         with self.state_lock:
             self.game_state.tick_passive(dt)
@@ -361,6 +376,92 @@ class AnnoyingAutoClickerApp(ctk.CTk):
             self.last_autosave = now
 
         self.after(50, self._ui_loop)
+
+    def _trigger_six_seven(self):
+        self.autoclicker_active = False
+        self.six_seven_active = True
+
+        with self.state_lock:
+            lost_clicks = self.game_state.trigger_six_seven_tax()
+
+        self.update_idletasks()
+        self.base_window_pos = (self.winfo_x(), self.winfo_y())
+
+        self.six_seven_overlay = ctk.CTkFrame(
+            self,
+            fg_color="#7F1D1D",
+            border_width=4,
+            border_color="#FACC15",
+            corner_radius=16,
+        )
+        self.six_seven_overlay.place(relx=0.5, rely=0.5, anchor="center", relwidth=0.86, relheight=0.65)
+
+        ctk.CTkLabel(
+            self.six_seven_overlay,
+            text="SIX SEVENNNNNNNNN >:3",
+            font=ctk.CTkFont(size=28, weight="bold"),
+            text_color="#FACC15",
+        ).pack(pady=(25, 5))
+
+        self.lbl_six_seven_hands = ctk.CTkLabel(
+            self.six_seven_overlay,
+            text="SIX SEVENNNN UP MAH BUTT AND ARROUD THE CORRNERRRE",
+            font=ctk.CTkFont(size=44, weight="bold"),
+            text_color="#FFFFFF",
+        )
+        self.lbl_six_seven_hands.pack(pady=10)
+
+        ctk.CTkLabel(
+            self.six_seven_overlay,
+            text=f"The 67 curse struck!!!\nYou just lost a LOT of clicks ({lost_clicks:,}clicks)!",
+            font=ctk.CTkFont(size=15, weight="bold"),
+            text_color="#FECACA",
+        ).pack(pady=10)
+
+        ctk.CTkButton(
+            self.six_seven_overlay,
+            text="Make it STOP (i surrender)",
+            height=45,
+            font=ctk.CTkFont(size=14, weight="bold"),
+            fg_color="#FACC15",
+            text_color="#0F172A",
+            hover_color="#EAB308",
+            command=self._end_six_seven_event,
+        ).pack(pady=(15, 20))
+
+        self._animate_size_seven()
+
+    def _animate_size_seven(self):
+        if not self.six_seven_active or not self.running:
+            return
+
+        self.six_seven_toggle = not self.six_seven_toggle
+
+        #alt
+        if self.six_seven_toggle:
+            self.lbl_six_seven_hands.configure(text=" 67 67 67 67 67 ", text_color="#FACC15")
+            offset_x, offset_y = -28, -22
+        else:
+            self.lbl_six_seven_hands.configure(text="😝😝😝😝😝😝😝", text_color="#38BDF8")
+            offset_x, offset_y = 28, 22
+
+        if self.base_window_pos:
+            bx, by = self.base_window_pos
+            self.geometry(f"760x620+{max(0, bx + offset_x)}+{max(0, by + offset_y)}")
+
+        self.after(160, self._animate_size_seven)
+
+    def _end_six_seven_event(self):
+        self.six_seven_active = False
+        if hasattr(self, "six_seven_overlay") and self.six_seven_overlay.winfo_exists():
+            self.six_seven_overlay.destroy()
+        if self.base_window_pos:
+            bx, by = self.base_window_pos
+            self.geometry(f"760x620+{bx}+{by}")
+        self.lbl_status.configure(
+            text="Survived the 67 curse  -80% clicks :(  Press F6 to re-arm.",
+            text_color="#FACC15",
+        )
 
     def _on_close(self):
         self.running = False
