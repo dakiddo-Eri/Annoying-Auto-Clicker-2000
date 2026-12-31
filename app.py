@@ -7,6 +7,11 @@ from pynput.mouse import Button, Controller as MouseController
 import random
 from game_engine import GameState, SaveManager
 
+try:
+    from plyer import notification
+except ImportError:
+    notification = None
+
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
 
@@ -94,6 +99,21 @@ class AnnoyingAutoClickerApp(ctk.CTk):
         self.exit_seal_max_hp = 50.0
         self.last_seal_hit = 0.0
         self.seal_warning_until = 0.0
+
+        #notifs
+        self.notification_timer_seconds = 0.0
+        self.annoying_messages = [
+            "Reminder: You stil haven't clicked enough today.",
+            "Your hamsters are unionizing. Click faster!",
+            "Why are you looking away? Grind more clicks!",
+            "Breaking News: Local user still broke in the click economy.",
+            "Fun fact: Manual clicking builds character.",
+            "Warning: Clanker activity levels rising...",
+            "Don't forget to hydrate... and click the blue button.",
+            "Your mouse called. It wants a raise.",
+            "Get better you brokie",
+            "What are these configs!?!?",
+        ]
 
         #must be botom me!
         self._build_ui()
@@ -356,6 +376,12 @@ class AnnoyingAutoClickerApp(ctk.CTk):
                         text_color="#FACC15",
                     )
 
+        #notifs
+        self.notification_timer_seconds += dt
+        if self.notification_timer_seconds >= 60.0:
+            self.notification_timer_seconds = 0.0
+            self._send_annoying_notifications()
+
         with self.state_lock:
             self.game_state.tick_passive(dt)
             ammo = self.game_state.earned_clicks
@@ -404,7 +430,8 @@ class AnnoyingAutoClickerApp(ctk.CTk):
                 fg_color="#16A34A",
                 hover_color="#15803D",
             )
-            if "OUT OF CLICK AMMO" not in self.lbl_status.cget("text"):
+            status_text = self.lbl_status.cget("text")
+            if "OUT OF CLICK AMMO" not in status_text and not status_text.startswith("🤑"):
                 self.lbl_status.configure(
                     text="Status: Disarmed (hover target window and press F6)",
                     text_color="#94A3B8",
@@ -629,6 +656,28 @@ class AnnoyingAutoClickerApp(ctk.CTk):
         ).pack(pady=4)
 
         ctk.CTkButton(alert, text="Okay :(", width=100, command=alert.destroy).pack(pady=12)
+
+    def _send_annoying_notifications(self):
+        if not self.annoying_messages:
+            return
+        msg = random.choice(self.annoying_messages)
+
+        if not self.autoclicker_active:
+            self.lbl_status.configure(text=f"🤑 {msg}", text_color="#38BDF8")
+
+        def _dispatch_os_toast():
+            if notification is not None:
+                try:
+                    notification.notify(
+                        title="Annoying Auto Clicker 2000",
+                        message=msg,
+                        app_name="Annoying Auto Clicker 2000",
+                        timeout=6,
+                    )
+                except Exception:
+                    pass
+
+        threading.Thread(target=_dispatch_os_toast, daemon=True).start()
 
     def _on_close(self):
         if self.exit_seal_active:
