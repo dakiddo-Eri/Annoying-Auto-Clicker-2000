@@ -1,8 +1,9 @@
 import json
+import logging
+import math
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-import random
 
 @dataclass
 class Upgrade:
@@ -27,8 +28,8 @@ class GameState:
 
     def trigger_six_seven_tax(self) -> int:
         # yea idk read the code
-        lost = int(self.earned_clicks * 0.80)
-        self.earned_clicks = max(0.0, self.earned_clicks - lost)
+        lost = max(0, int(self.earned_clicks * 0.80))
+        self.earned_clicks -= lost
         return lost
 
     def apply_clanker_debt(self, penalty: int = 1_000_000) -> int:
@@ -144,15 +145,47 @@ class SaveManager:
             return state
         try:
             data = json.loads(cls.save_file.read_text(encoding="utf-8"))
-            state.earned_clicks = float(data.get("earned_clicks", 0.0))
-            state.total_lifetime_clicks = float(
+            if not isinstance(data, dict):
+                raise ValueError("save contents must be a JSON object")
+            earned_clicks = float(data.get("earned_clicks", 0.0))
+            total_lifetime_clicks = float(
                 data.get("total_lifetime_clicks", data.get("total_life_clicks", 0.0))
             )
-            state.real_clicks_fired = int(data.get("real_clicks_fired", 0))
+            raw_real_clicks_fired = data.get("real_clicks_fired", 0)
+            if isinstance(raw_real_clicks_fired, bool) or (
+                isinstance(raw_real_clicks_fired, float)
+                and not raw_real_clicks_fired.is_integer()
+            ):
+                raise ValueError("fired clicks must be an integer")
+            real_clicks_fired = int(raw_real_clicks_fired)
             levels = data.get("levels", {})
+            if not math.isfinite(earned_clicks) or not math.isfinite(total_lifetime_clicks):
+                raise ValueError("click totals must be finite numbers")
+            if total_lifetime_clicks < 0 or real_clicks_fired < 0:
+                raise ValueError("lifetime clicks and fired clicks cannot be negative")
+            if not isinstance(levels, dict):
+                raise ValueError("upgrade levels must be a JSON object")
+
+            parsed_levels = {}
             for key, lvl in levels.items():
                 if key in state.upgrades:
-                    state.upgrades[key].level = int(lvl)
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError):
-            pass
+                    if isinstance(lvl, bool) or (
+                        isinstance(lvl, float) and not lvl.is_integer()
+                    ):
+                        raise ValueError(f"upgrade level for {key!r} must be an integer")
+                    level = int(lvl)
+                    if level < 0:
+                        raise ValueError(f"upgrade level for {key!r} cannot be negative")
+                    upgrade = state.upgrades[key]
+                    int(upgrade.base_cost * (upgrade.cost_multiplier ** level))
+                    parsed_levels[key] = level
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError, OverflowError) as exc:
+            logging.warning("Could not load save file %s; using defaults: %s", cls.save_file, exc)
+            return state
+
+        state.earned_clicks = earned_clicks
+        state.total_lifetime_clicks = total_lifetime_clicks
+        state.real_clicks_fired = real_clicks_fired
+        for key, level in parsed_levels.items():
+            state.upgrades[key].level = level
         return state

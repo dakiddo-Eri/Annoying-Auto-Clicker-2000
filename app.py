@@ -2,9 +2,12 @@ import threading
 import time
 import tkinter as tk
 import customtkinter as ctk
+import logging
+from PIL import Image, ImageSequence
 from pynput import keyboard
 from pynput.mouse import Button, Controller as MouseController
 import random
+from pathlib import Path
 from game_engine import GameState, SaveManager
 
 try:
@@ -134,6 +137,11 @@ class AnnoyingAutoClickerApp(ctk.CTk):
             "Uploading your click history to the cloud...",
             "Downloading 600 types of catboys...",
         ]
+
+        #popup ads >:3
+        self.ad_timer_seconds = 0.0
+        self.max_ad_slots = 16
+        self.active_ad_windows: list[ctk.CTkToplevel] = []
 
         #must be botom me!
         self._build_ui()
@@ -321,6 +329,10 @@ class AnnoyingAutoClickerApp(ctk.CTk):
         with self.state_lock:
             self.autoclicker_active = not self.autoclicker_active
 
+    def _is_autoclicker_active(self):
+        with self.state_lock:
+            return self.autoclicker_active
+
     def _start_background_threads(self):
         threading.Thread(target=self._real_clicker_worker, daemon=True).start()
 
@@ -334,15 +346,14 @@ class AnnoyingAutoClickerApp(ctk.CTk):
         while self.running:
             with self.state_lock:
                 active = self.autoclicker_active
+                if active:
+                    cps = self.game_state.real_autoclicker_cps
+                    can_click = self.game_state.try_consume_real_click()
+                    if not can_click:
+                        self.autoclicker_active = False
             if not active:
                 time.sleep(0.05)
                 continue
-
-            with self.state_lock:
-                cps = self.game_state.real_autoclicker_cps
-                can_click = self.game_state.try_consume_real_click()
-                if not can_click:
-                    self.autoclicker_active = False
 
             if can_click:
                 self.mouse.click(Button.left, 1)
@@ -374,14 +385,14 @@ class AnnoyingAutoClickerApp(ctk.CTk):
     
         if not self.running:
             return
-        if self.autoclicker_active and not self.six_seven_active:
+        if self._is_autoclicker_active() and not self.six_seven_active:
             self.active_click_seconds += dt
             if self.active_click_seconds >= 20.0:
                 self.active_click_seconds = 0.0
                 if random.randint(1, 10) == 1:
                     self._trigger_six_seven()
         #clanker captcha >:))
-        if self.autoclicker_active and not self.six_seven_active and not self.captcha_active:
+        if self._is_autoclicker_active() and not self.six_seven_active and not self.captcha_active:
             self.captcha_timer_seconds += dt
             if self.captcha_timer_seconds >= 20:
                 self.captcha_timer_seconds = 0.0
@@ -427,7 +438,9 @@ class AnnoyingAutoClickerApp(ctk.CTk):
                 current_step = self.update_messages[msg_idx]
 
                 if hasattr(self, "lbl_update_pct") and self.lbl_update_pct.winfo_exists():
-                    self.lbl_update_pct.configure(text=f"Working on updates {pct}% complete")
+                    self.lbl_update_pct.configure(
+                        text=f"Working on updates {pct}% complete\n{current_step}"
+                    )
                     self.update_bar.set(pct / 100.0)
             elif self.update_elapsed < 15.0:
                 if hasattr(self, "lbl_update_pct") and self.lbl_update_pct.winfo_exists():
@@ -435,6 +448,13 @@ class AnnoyingAutoClickerApp(ctk.CTk):
                     self.update_bar.set(0.99)
             else:
                 self._finish_fake_update()
+
+        #popup ads
+        if not self.update_active:
+            self.ad_timer_seconds += dt
+            if self.ad_timer_seconds >= 3.0:
+                self.ad_timer_seconds = 0.0
+                self._spawn_popup_ad()
 
         #bottom
         with self.state_lock:
@@ -501,7 +521,8 @@ class AnnoyingAutoClickerApp(ctk.CTk):
         self.after(50, self._ui_loop)
 
     def _trigger_six_seven(self):
-        self.autoclicker_active = False
+        with self.state_lock:
+            self.autoclicker_active = False
         self.six_seven_active = True
 
         with self.state_lock:
@@ -724,7 +745,7 @@ class AnnoyingAutoClickerApp(ctk.CTk):
             return
         msg = random.choice(self.annoying_messages)
 
-        if not self.autoclicker_active:
+        if not self._is_autoclicker_active():
             self.lbl_status.configure(text=f"🤑 {msg}", text_color="#38BDF8")
 
         def _dispatch_os_toast():
@@ -821,6 +842,93 @@ class AnnoyingAutoClickerApp(ctk.CTk):
             text_color="#EF4444",
         )
 
+    def _spawn_popup_ad(self):
+        self.active_ad_windows = [w for w in self.active_ad_windows if w.winfo_exists()]
+        if len(self.active_ad_windows) >= 23:
+            return
+
+        base_dir = Path(__file__).resolve().parent
+        available_ads = []
+        for i in range(1, self.max_ad_slots + 1):
+            for ext in (".png", ".gif"):
+                candidate = base_dir / f"ad{i}{ext}"
+                if candidate.is_file():
+                    available_ads.append(candidate)
+
+        ad_w, ad_h = 320, 220
+        screen_w = self.winfo_screenwidth()
+        screen_h = self.winfo_screenheight()
+        rand_x = random.randint(20, max(25, screen_w - ad_w - 20))
+        rand_y = random.randint(20, max(25, screen_h - ad_h - 60))
+
+        ad_win = ctk.CTkToplevel(self)
+        ad_win.title("SPONSORED MESSAGE")
+        ad_win.geometry(f"{ad_w}x{ad_h}+{rand_x}+{rand_y}")
+        ad_win.resizable(False, False)
+        ad_win.attributes("-topmost", True)
+        self.active_ad_windows.append(ad_win)
+
+        chosen_path = random.choice(available_ads) if available_ads else None
+        if chosen_path is not None:
+            try:
+                self._show_popup_ad_image(ad_win, chosen_path)
+            except (OSError, ValueError) as exc:
+                logging.warning("Could not display popup ad %s: %s", chosen_path, exc)
+                chosen_path = None
+
+        if chosen_path is None:
+            slot_num = random.randint(1, self.max_ad_slots)
+            placeholder = ctk.CTkFrame(ad_win, fg_color="#1E293B", width=300, height=165, corner_radius=8)
+            placeholder.pack(pady=(8, 4), padx=10)
+            placeholder.pack_propagate(False)
+            ctk.CTkLabel(
+                placeholder,
+                text=f"[ ad slot ] #{slot_num}",
+                font=ctk.CTkFont(size=14, weight="bold"),
+                text_color="#FACC15",
+            ).pack(expand=True)
+
+        ctk.CTkButton(
+            ad_win,
+            text="Close Ad [X]",
+            height=26,
+            width=110,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            fg_color="#DC2626",
+            hover_color="#B91C1C",
+            command=ad_win.destroy,
+        ).pack(pady=(2, 6))
+
+    def _show_popup_ad_image(self, ad_win: ctk.CTkToplevel, image_path: Path):
+        with Image.open(image_path) as source_image:
+            if image_path.suffix.lower() == ".gif" and getattr(source_image, "is_animated", False):
+                frames = []
+                delays = []
+                for frame in ImageSequence.Iterator(source_image):
+                    rgba = frame.convert("RGBA").resize((300, 170), Image.Resampling.LANCZOS)
+                    frames.append(ctk.CTkImage(light_image=rgba, dark_image=rgba, size=(300, 170)))
+                    delay = frame.info.get("duration", 80)
+                    delays.append(max(20, int(delay if delay is not None else 80)))
+
+                if not frames:
+                    raise ValueError("animated ad contains no frames")
+                lbl_img = ctk.CTkLabel(ad_win, text="", image=frames[0])
+                lbl_img.pack(pady=(8, 4))
+
+                def _animate_gif(idx: int = 0):
+                    if not self.running or not ad_win.winfo_exists():
+                        return
+                    next_idx = (idx + 1) % len(frames)
+                    lbl_img.configure(image=frames[next_idx])
+                    ad_win.after(delays[next_idx], lambda: _animate_gif(next_idx))
+
+                ad_win.after(delays[0], lambda: _animate_gif(0))
+            else:
+                pil_img = source_image.convert("RGBA").resize((300, 170), Image.Resampling.LANCZOS)
+                ctk_img = ctk.CTkImage(light_image=pil_img, dark_image=pil_img, size=(300, 170))
+                lbl_img = ctk.CTkLabel(ad_win, text="", image=ctk_img)
+                lbl_img.pack(pady=(8, 4))
+
     def _on_close(self):
         if self.exit_seal_active:
             self.lbl_status.configure(
@@ -890,7 +998,7 @@ class AnnoyingAutoClickerApp(ctk.CTk):
         ).pack(pady=(2, 12))
 
     def _hit_exit_seal(self):
-        if not self.autoclicker_active:
+        if not self._is_autoclicker_active():
             self.seal_warning_until = time.monotonic() + 2.0
             self.lbl_seal_hp.configure(
                 text="DONT TRY CHEATING! USE THE AUTOCLICKER YOU LITTLE BUM",
@@ -917,8 +1025,8 @@ class AnnoyingAutoClickerApp(ctk.CTk):
 
     def _force_quit(self):
         self.running = False
-        self.autoclicker_active = False
         with self.state_lock:
+            self.autoclicker_active = False
             SaveManager.save(self.game_state)
         self.destroy()
 
