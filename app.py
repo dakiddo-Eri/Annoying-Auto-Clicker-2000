@@ -9,6 +9,7 @@ from pynput.mouse import Button, Controller as MouseController
 import random
 from pathlib import Path
 from game_engine import GameState, SaveManager
+import math
 
 try:
     from plyer import notification
@@ -141,6 +142,7 @@ class AnnoyingAutoClickerApp(ctk.CTk):
         #popup ads >:3
         self.ad_timer_seconds = 0.0
         self.max_ad_slots = 16
+        self.max_active_ad_windows = 6
         self.active_ad_windows: list[ctk.CTkToplevel] = []
 
         #must be botom me!
@@ -452,7 +454,7 @@ class AnnoyingAutoClickerApp(ctk.CTk):
         #popup ads
         if not self.update_active:
             self.ad_timer_seconds += dt
-            if self.ad_timer_seconds >= 3.0:
+            if self.ad_timer_seconds >= 7.0:
                 self.ad_timer_seconds = 0.0
                 self._spawn_popup_ad()
 
@@ -844,7 +846,7 @@ class AnnoyingAutoClickerApp(ctk.CTk):
 
     def _spawn_popup_ad(self):
         self.active_ad_windows = [w for w in self.active_ad_windows if w.winfo_exists()]
-        if len(self.active_ad_windows) >= 23:
+        if len(self.active_ad_windows) >= self.max_active_ad_windows:
             return
 
         base_dir = Path(__file__).resolve().parent
@@ -898,6 +900,38 @@ class AnnoyingAutoClickerApp(ctk.CTk):
             hover_color="#B91C1C",
             command=ad_win.destroy,
         ).pack(pady=(2, 6))
+
+        dance = {
+            "x": float(rand_x),
+            "y": float(rand_y),
+            "vx": random.choice([-7.0, -5.5, 5.5, 7.0]),
+            "vy": random.choice([-6.0, -4.5, 4.5, 6.0]),
+            "phase": random.uniform(0.0, 6.28),
+        }
+
+        def _dance_ad():
+            if not self.running or not ad_win.winfo_exists():
+                return
+
+            dance["phase"] += 0.22
+            #stretchy thingy
+            cur_w = int(ad_w + math.sin(dance["phase"]) * 38)
+            cur_h = int(ad_h + math.cos(dance["phase"] * 1.5) * 24)
+
+            dance["x"] += dance["vx"]
+            dance["y"] += dance["vy"]
+
+            if dance["x"] <= 10 or dance["x"] + cur_w >= screen_w - 10:
+                dance["vx"] *= -1
+                dance["x"] = max(10.0, min(float(screen_w - cur_w - 10), dance["x"]))
+            if dance["y"] <= 10 or dance["y"] + cur_h >= screen_h - 50:
+                dance["vy"] *= -1
+                dance["y"] = max(10.0, min(float(screen_h - cur_h - 50), dance["y"]))
+
+            ad_win.geometry(f"{cur_w}x{cur_h}+{int(dance['x'])}+{int(dance['y'])}")
+            ad_win.after(75, _dance_ad)
+
+        _dance_ad()
 
     def _show_popup_ad_image(self, ad_win: ctk.CTkToplevel, image_path: Path):
         with Image.open(image_path) as source_image:
