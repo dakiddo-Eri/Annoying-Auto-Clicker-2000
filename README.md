@@ -10,6 +10,7 @@ What is this? Well, its an auto clicker! Yep! What makes it annoying? You have t
 - 30% chance for captcha to fail even if u got it right
 - cursor jitters!
 - fake 30sec system update
+- jumpy ads
 
 ## Notes
 **IF YOU ARE A HACKCLUBBER** do NOT use this on Voyage's TBH Islet, it is GUARENTEED TO CRASH ON A CERTAIN UPGRADE CONFIG!!!
