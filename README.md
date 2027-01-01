@@ -15,7 +15,7 @@ What is this? Well, its an auto clicker! Yep! What makes it annoying? You have t
 ## Notes
 **IF YOU ARE A HACKCLUBBER** do NOT use this on Voyage's TBH Islet, it is GUARENTEED TO CRASH ON A CERTAIN UPGRADE CONFIG!!!
 
-Disclaimer: AI was used for debugging
+Disclaimer: AI was used for debugging and Github Actions Workflow
 
 ## Disclaimer:
  **This is not a virus, but instead a fun program that kinda is a virus. I recomend that **EVERYONE** using this should put it on a virtual machine or have your task manager ready to quit this process. I take no responsibility in any damages that could be done on any of your devices.**

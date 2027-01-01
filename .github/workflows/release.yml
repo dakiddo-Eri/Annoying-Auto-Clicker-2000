@@ -1,33 +1,35 @@
-# ai was used for this, yea, yes i know, im stoopid, idk whatever .yml is
 name: Build and Release Binaries
 
 on:
   push:
     tags:
-      - 'v*'
-      - 'V*'
+      - "v*"
+      - "V*"
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
+    name: Build ${{ matrix.platform }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-latest
-            name: Windows-Binaries
-            artifact: dist/*.exe
+            platform: Windows
+            artifact_file: Annoying-Auto-Clicker-2000-windows.exe
           - os: ubuntu-latest
-            name: Linux-Binaries
-            artifact: dist/*.tar.gz
+            platform: Ubuntu
+            artifact_file: Annoying-Auto-Clicker-2000-ubuntu.tar.gz
           - os: macos-latest
-            name: macOS-Binaries
-            artifact: dist/*.zip
+            platform: macOS
+            artifact_file: Annoying-Auto-Clicker-2000-macos.tar.gz
 
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout code
@@ -41,44 +43,93 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pyinstaller pyperclip
-          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          python -m pip install -r requirements.txt pyinstaller
         shell: bash
 
-      - name: Build Windows binaries
-        if: runner.os == 'Windows'
+      - name: Build application
         run: |
-          pyinstaller --onefile --clean --name="Chatty-Client-Windows" client.py
-          pyinstaller --onefile --clean --name="Chatty-Server-Windows" server.py
+          set -euo pipefail
+          app_name="Annoying-Auto-Clicker-2000"
+          data_separator=":"
 
-      - name: Build & Package Linux binaries
-        if: runner.os == 'Linux'
-        run: |
-          pyinstaller --onefile --clean --name="Chatty-Client-Linux" client.py
-          pyinstaller --onefile --clean --name="Chatty-Server-Linux" server.py
-          cd dist
-          tar -czvf Chatty-Client-Linux.tar.gz Chatty-Client-Linux
-          tar -czvf Chatty-Server-Linux.tar.gz Chatty-Server-Linux
+          case "$RUNNER_OS" in
+            Windows)
+              data_separator=";"
+              hidden_imports=(
+                --hidden-import pynput.keyboard._win32
+                --hidden-import pynput.mouse._win32
+                --hidden-import plyer.platforms.win.notification
+              )
+              ;;
+            macOS)
+              hidden_imports=(
+                --hidden-import pynput.keyboard._darwin
+                --hidden-import pynput.mouse._darwin
+                --hidden-import plyer.platforms.macosx.notification
+              )
+              ;;
+            Linux)
+              hidden_imports=(
+                --hidden-import pynput.keyboard._xorg
+                --hidden-import pynput.mouse._xorg
+                --hidden-import plyer.platforms.linux.notification
+              )
+              ;;
+            *)
+              echo "Unsupported runner OS: $RUNNER_OS" >&2
+              exit 1
+              ;;
+          esac
 
-      - name: Build & Package macOS binaries
-        if: runner.os == 'macOS'
-        run: |
-          pyinstaller --onefile --clean --name="Chatty-Client.command" client.py
-          pyinstaller --onefile --clean --name="Chatty-Server.command" server.py
-          cd dist
-          zip Chatty-Client-macOS.zip Chatty-Client.command
-          zip Chatty-Server-macOS.zip Chatty-Server.command
+          asset_args=()
+          shopt -s nullglob
+          for asset in ad*.png ad*.gif; do
+            asset_args+=(--add-data "${asset}${data_separator}.")
+          done
+
+          python -m PyInstaller \
+            --noconfirm \
+            --clean \
+            --onefile \
+            --windowed \
+            --collect-all customtkinter \
+            --name "$app_name" \
+            "${hidden_imports[@]}" \
+            "${asset_args[@]}" \
+            app.py
+
+          case "$RUNNER_OS" in
+            Windows)
+              mv "dist/${app_name}.exe" "dist/${app_name}-windows.exe"
+              ;;
+            Linux)
+              mv "dist/${app_name}" "dist/${app_name}-ubuntu"
+              tar -czf "dist/${app_name}-ubuntu.tar.gz" -C dist "${app_name}-ubuntu"
+              ;;
+            macOS)
+              if [[ -d "dist/${app_name}.app" ]]; then
+                tar -czf "dist/${app_name}-macos.tar.gz" -C dist "${app_name}.app"
+              else
+                mv "dist/${app_name}" "dist/${app_name}-macos"
+                tar -czf "dist/${app_name}-macos.tar.gz" -C dist "${app_name}-macos"
+              fi
+              ;;
+          esac
+        shell: bash
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.name }}
-          path: ${{ matrix.artifact }}
+          name: ${{ matrix.platform }}-binary
+          path: dist/${{ matrix.artifact_file }}
+          if-no-files-found: error
 
   release:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Download all artifacts
