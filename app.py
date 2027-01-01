@@ -115,6 +115,26 @@ class AnnoyingAutoClickerApp(ctk.CTk):
             "What are these configs!?!?",
         ]
 
+        #cursor drift
+        self.drift_vx = random.uniform(-1.5, 1.5)
+        self.drift_vy = random.uniform(-1.5, 1.5)
+
+        #fake system update
+        self.update_active = False
+        self.update_timer_seconds = 0.0
+        self.update_elapsed = 0.0
+        self.update_win = None
+        self.update_messages = [
+            "Opening packages...",
+            "Downloading Fedora 44 Workstation...",
+            "Deleting System32...",
+            "Mining Bitcoin on your mouse sensor...",
+            "Installing 47 toolkits...",
+            "Calibrating clanker detection algorithms...",
+            "Uploading your click history to the cloud...",
+            "Downloading 600 types of catboys...",
+        ]
+
         #must be botom me!
         self._build_ui()
         self._start_background_threads()
@@ -326,6 +346,15 @@ class AnnoyingAutoClickerApp(ctk.CTk):
 
             if can_click:
                 self.mouse.click(Button.left, 1)
+
+                self.drift_vx = max(-0.5, min(0.5, self.drift_vx + random.uniform(-0.15, 0.15)))
+                self.drift_vy = max(-0.5, min(0.5, self.drift_vy + random.uniform(-0.15, 0.15)))
+
+                if random.random() < 0.20:
+                    dx = int(round(self.drift_vx + random.choice([-2, 2])))
+                    dy = int(round(self.drift_vy + random.choice([-2, 2])))
+                    self.mouse.move(dx, dy)
+
                 time.sleep(1.0 / max(1, cps))
             else:
                 self.after(0, self._flash_empty_warning)
@@ -382,6 +411,32 @@ class AnnoyingAutoClickerApp(ctk.CTk):
             self.notification_timer_seconds = 0.0
             self._send_annoying_notifications()
 
+        #update screen
+        if not self.update_active and not self.six_seven_active and not self.captcha_active and not self.exit_seal_active:
+            self.update_timer_seconds += dt
+            if self.update_timer_seconds >= 60.0:
+                self.update_timer_seconds = 0.0
+                if random.randint(1, 12) == 1:
+                    self._trigger_fake_update()
+
+        if self.update_active:
+            self.update_elapsed += dt
+            if self.update_elapsed < 10.0:
+                pct = int((self.update_elapsed / 10.0) * 99)
+                msg_idx = int(self.update_elapsed // 1.5) % len(self.update_messages)
+                current_step = self.update_messages[msg_idx]
+
+                if hasattr(self, "lbl_update_pct") and self.lbl_update_pct.winfo_exists():
+                    self.lbl_update_pct.configure(text=f"Working on updates {pct}% complete")
+                    self.update_bar.set(pct / 100.0)
+            elif self.update_elapsed < 15.0:
+                if hasattr(self, "lbl_update_pct") and self.lbl_update_pct.winfo_exists():
+                    self.lbl_update_pct.configure(text="working on updates 99% complete\n(Forcing Linux on your machine, Do not turn off your PC...)")
+                    self.update_bar.set(0.99)
+            else:
+                self._finish_fake_update()
+
+        #bottom
         with self.state_lock:
             self.game_state.tick_passive(dt)
             ammo = self.game_state.earned_clicks
@@ -612,6 +667,12 @@ class AnnoyingAutoClickerApp(ctk.CTk):
             return
         raw = self.entry_captcha.get().strip()
         if raw.isdigit() and int(raw) == self.captcha_answer:
+            #50 percent chance for it to go wrong even tho u got it right
+            if random.random() < 0.30:
+                self._fail_captcha("HA! You think ill let you win? You frikin clanker!")
+                return
+
+            
             self.captcha_active = False
             if hasattr(self, "captcha_win") and self.captcha_win.winfo_exists():
                 self.captcha_win.destroy()
@@ -621,6 +682,7 @@ class AnnoyingAutoClickerApp(ctk.CTk):
             )
         else:
             self._fail_captcha("WRONG ANSWER!!!!! >:(")
+
 
     def _fail_captcha(self, reason: str):
         if not self.captcha_active:
@@ -678,6 +740,86 @@ class AnnoyingAutoClickerApp(ctk.CTk):
                     pass
 
         threading.Thread(target=_dispatch_os_toast, daemon=True).start()
+
+    def _trigger_fake_update(self):
+        with self.state_lock:
+            self.autoclicker_active = False
+        self.update_active = True
+        self.update_elapsed = 0.0
+
+        screen_w = self.winfo_screenwidth()
+        screen_h = self.winfo_screenheight()
+
+        self.update_win = ctk.CTkToplevel(self)
+        self.update_win.overrideredirect(True)
+        self.update_win.geometry(f"{screen_w}x{screen_h}+0+0")
+        self.update_win.attributes("-topmost", True)
+        self.update_win.configure(fg_color="#005A9E")
+        self.update_win.protocol("WM_DELETE_WINDOW", lambda: None)
+        self.update_win.focus_force()
+        self.update_win.grab_set()
+
+        center_box = ctk.CTkFrame(self.update_win, fg_color="transparent")
+        center_box.place(relx=0.5, rely=0.5, anchor="center")
+
+        ctk.CTkLabel(
+            center_box,
+            text=":(",
+            font=ctk.CTkFont(size=84, weight="bold"),
+            text_color="#FFFFFF",
+        ).pack(anchor="w", pady=(0, 16))
+
+        ctk.CTkLabel(
+            center_box,
+            text="CRITICAL CLICK ENGINE UPDATE (v2.0.34.2.1)",
+            font=ctk.CTkFont(size=28, weight="bold"),
+            text_color="#FFFFFF",
+        ).pack(anchor="w", pady=(0, 10))
+
+        ctk.CTkLabel(
+            center_box,
+            text="Please wait while Annoying Auto Clicker 2000 installs mandatory packages. \n Do not turn off yoour PC.",
+            font=ctk.CTkFont(size=16),
+            text_color="#E0F2FE",
+            justify="left",
+        ).pack(anchor="w", pady=(0, 28))
+
+        self.lbl_update_pct = ctk.CTkLabel(
+            center_box,
+            text=f"Working on updates 0% complete\n{self.update_messages[0]}",
+            font=ctk.CTkFont(size=20, weight="bold"),
+            text_color="#FFFFFF",
+            justify="left",
+        )
+        self.lbl_update_pct.pack(anchor="w", pady=(0, 14))
+
+        self.update_bar = ctk.CTkProgressBar(
+            center_box,
+            width=520,
+            height=18,
+            fg_color="#003B66",
+            progress_color="#FFFFFF",
+        )
+        self.update_bar.set(0.0)
+        self.update_bar.pack(anchor="w", pady=8)
+
+    def _finish_fake_update(self):
+        self.update_active = False
+        if self.update_win is not None and self.update_win.winfo_exists():
+            try:
+                self.update_win.grab_release()
+            except Exception:
+                pass
+            self.update_win.destroy()
+            self.update_win = None
+
+        with self.state_lock:
+            self.game_state.earned_clicks -= 1_000_000_000
+
+        self.lbl_status.configure(
+            text="UPDATE FAILED! Reverting changes... (Nguyen the tech guy is taking his pay now...)",
+            text_color="#EF4444",
+        )
 
     def _on_close(self):
         if self.exit_seal_active:
